@@ -1,0 +1,353 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include "os_api.h"
+#include <errno.h>
+#include <signal.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <limits.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/times.h>
+#include <time.h>
+#include <unistd.h>
+
+_Static_assert(sizeof(struct stat)==88 && offsetof(struct stat,st_size)==16,"stat ABI");
+static void set_error(int code) { errno=code; }
+static void (*disposition[NSIG])(int);
+void (*signal(int sig,void (*fn)(int)))(int) {
+    if(sig<=0 || sig>=NSIG || sig==SIGKILL || sig==SIGSTOP) { errno=EINVAL;return SIG_ERR; }
+    void (*old)(int)=disposition[sig];
+    disposition[sig]=fn;
+    return old;
+}
+int raise(int sig) { return kill(getpid(),sig); }
+int sigemptyset(sigset_t *s) { *s=0;return 0; }
+int sigfillset(sigset_t *s) { *s=~0u;return 0; }
+int sigaddset(sigset_t *s,int n) { if(n<1 || n>=NSIG) {errno=EINVAL;return -1;} *s|=1u<<n; return 0; }
+int sigdelset(sigset_t *s,int n) { if(n<1 || n>=NSIG) {errno=EINVAL;return -1;} *s&=~(1u<<n); return 0; }
+
+int _fltused = 1;
+
+#ifndef EFI64DOS_HEAP_SIZE
+#define EFI64DOS_HEAP_SIZE (1024u * 1024u)
+#endif
+
+void efi64dos_screen_init(OsFramebuffer screen);
+
+static void *allocation;
+static unsigned char *heap;
+static size_t used;
+static OsApi *os;
+// Clang compiles this shim for both the SDK and the guest TinyCC bundle.
+intptr_t efi64dos_syscall(uintptr_t op, uintptr_t a, uintptr_t b, uintptr_t c) {
+    register uintptr_t first __asm__("r10") = a;
+    register uintptr_t third __asm__("r8") = c;
+    __asm__ volatile("syscall" : "+a"(op), "+r"(first), "+d"(b), "+r"(third)
+                     : : "rcx", "r9", "r11", "memory", "cc",
+                         "xmm0", "xmm1", "xmm2", "xmm3", "xmm4", "xmm5");
+    return op;
+}
+#define CALL(op,a,b,c) efi64dos_syscall(SYS_##op,(uintptr_t)(a),(uintptr_t)(b),(uintptr_t)(c))
+extern void edos_signal_entry(void);
+
+
+int edos_deliver_signal(void) {
+    int saved = errno;
+    int sig = CALL(SIGNAL_TAKE,0,0,0);
+    if (sig<=0 || sig>=NSIG) return 0;
+    // The signal table was initialized before registering the trampoline.
+    // Read it without temporarily changing the program's disposition.
+    void (*handler)(int) = disposition[sig];
+    if (handler == SIG_DFL || handler == SIG_ERR) {
+        if (CALL(SIGNAL_EXIT,sig,0,0)>0) return edos_deliver_signal();
+        handler = SIG_IGN;
+    } else if (handler != SIG_IGN) handler(sig);
+    set_error(saved);
+    return handler != SIG_IGN;
+}
+
+static int api_error(void) {
+    int code = CALL(ERROR, 0, 0, 0);
+    if (code == EINTR) edos_deliver_signal();
+    set_error(code ? code : EIO);
+    return -1;
+}
+
+static int checked(intptr_t result) {
+    return result < 0 ? api_error() : (int)result;
+}
+
+int efi64dos_init(OsApi *api) {
+    if (!api) return -98;
+    if (api->Magic != OS_API_MAGIC || !api->Print || !api->GetChar ||
+        !api->Malloc || !api->Free || !api->Files || !api->Clock ||
+        !api->LastError || !api->PollKey) return -99;
+    efi64dos_screen_init(api->Screen);
+    os = api;
+    CALL(SIGNAL_ENTRY,edos_signal_entry,1,0);
+    intptr_t env = CALL(ENVIRON, 0, 0, 0);
+    if (env > 0) environ = (char **)env;
+    return 0;
+}
+
+int edos_tty_raw(int enabled) { return checked(CALL(TTY_RAW,enabled,0,0)); }
+
+int kbd_poll_event(KbdEvent *event) {
+    if (!event) { set_error(EINVAL); return -1; }
+    return CALL(KEY, event, 0, 0);
+}
+
+// musl oldmalloc needs a contiguous break. Only align the initial address:
+// rounding every increment would make sbrk(0) and negative increments inexact.
+void *_sbrk(ptrdiff_t increment) {
+    if (!allocation) {
+        if (increment < 0 || (size_t)increment > EFI64DOS_HEAP_SIZE ||
+            !os || !(allocation = (void *)CALL(ALLOC, (size_t)EFI64DOS_HEAP_SIZE + 15, 0, 0)))
+            goto fail;
+        heap = (unsigned char *)(((uintptr_t)allocation + 15) & ~(uintptr_t)15);
+    }
+    if (increment < 0 ? 0 - (size_t)increment > used
+                      : (size_t)increment > EFI64DOS_HEAP_SIZE - used)
+        goto fail;
+    void *previous = heap + used;
+    used += increment;
+    return previous;
+fail:
+    set_error(ENOMEM);
+    return (void *)-1;
+}
+
+ssize_t _write(int fd, const void *buf, size_t len) {
+    for (;;) {
+        intptr_t n = CALL(WRITE,fd,buf,len > INT_MAX ? INT_MAX : len);
+        if (n >= 0) return n;
+        if (CALL(ERROR,0,0,0) != EINTR) return api_error();
+        if (edos_deliver_signal()) { set_error(EINTR); return -1; }
+    }
+}
+
+ssize_t _read(int fd, void *buf, size_t len) {
+    for (;;) {
+        intptr_t n = CALL(READ, fd, buf, len > INT_MAX ? INT_MAX : len);
+        if (n >= 0) return n;
+        if (CALL(ERROR,0,0,0) != EINTR) return api_error();
+        if (edos_deliver_signal()) { set_error(EINTR); return -1; }
+    }
+}
+
+int _open(const char *path, int flags, ...) {
+    unsigned mode=0666;
+    if (flags&O_CREAT) {
+        va_list args;
+        va_start(args,flags);
+        mode=va_arg(args,int);
+        va_end(args);
+    }
+    return checked(CALL(OPEN, path, flags, mode));
+}
+
+int _fstat(int fd, struct stat *st) {
+    return checked(CALL(FSTAT, fd, st, 0));
+}
+
+int _isatty(int fd) {
+    struct stat st;
+    if (_fstat(fd, &st)) return 0;
+    if (S_ISCHR(st.st_mode) && st.st_rdev>=1 && st.st_rdev<=20) return 1;
+    set_error(ENOTTY);
+    return 0;
+}
+
+int ttyname_r(int fd, char *buf, size_t size) {
+    struct stat st;
+    if (_fstat(fd,&st)) return errno;
+    if (!S_ISCHR(st.st_mode) || st.st_rdev<1 || st.st_rdev>20) return ENOTTY;
+    if (size<(st.st_rdev>=10 ? 11u : 10u)) return ERANGE;
+    snprintf(buf,size,"/dev/tty%d",(int)st.st_rdev);
+    return 0;
+}
+
+char *ttyname(int fd) {
+    static char buf[11];
+    int err=ttyname_r(fd,buf,sizeof buf);
+    if (!err) return buf;
+    set_error(err);
+    return NULL;
+}
+
+int _mkdir(const char *path, mode_t mode) {
+    return CALL(MKDIR, path, mode, 0) < 0 ? api_error() : 0;
+}
+
+int _stat(const char *path, struct stat *st) {
+    return CALL(STAT, path, st, 0) < 0 ? api_error() : 0;
+}
+
+off_t _lseek(int fd, off_t offset, int whence) {
+    off_t result = CALL(SEEK, fd, offset, whence);
+    return result < 0 ? api_error() : result;
+}
+
+int fsync(int fd) { return checked(CALL(SYNC, fd, 0, 0)); }
+int _close(int fd) { return checked(CALL(CLOSE, fd, 0, 0)); }
+int pipe(int fds[2]) { return checked(CALL(PIPE, fds, 0, 0)); }
+int dup(int fd) { return checked(CALL(DUP, fd, 0, 0)); }
+int dup2(int fd, int dst) { return checked(CALL(DUP2, fd, dst, 0)); }
+
+int edos_fcntl(int fd,int cmd,int value) {
+    return checked(CALL(FCNTL,fd,cmd,value));
+}
+
+uid_t getuid(void) { return CALL(GETUID,0,0,0); }
+uid_t geteuid(void) { return CALL(GETEUID,0,0,0); }
+gid_t getgid(void) { return CALL(GETGID,0,0,0); }
+gid_t getegid(void) { return CALL(GETEGID,0,0,0); }
+int setuid(uid_t id) { return checked(CALL(SETUID,id,0,0)); }
+int setgid(gid_t id) { return checked(CALL(SETGID,id,0,0)); }
+int chmod(const char *path,mode_t mode) { return checked(CALL(CHMOD,path,mode,0)); }
+int chown(const char *path,uid_t uid,gid_t gid) { return checked(CALL(CHOWN,path,uid,gid)); }
+int clock_settime(clockid_t id,const struct timespec *ts) { return checked(CALL(CLOCK_SET,id,ts,0)); }
+
+pid_t _getpid(void) { return checked(CALL(GETPID, 0, 0, 0)); }
+pid_t getppid(void) { return checked(CALL(GETPPID, 0, 0, 0)); }
+pid_t _fork(void) { return checked(CALL(FORK, 0, 0, 0)); }
+pid_t waitpid(pid_t pid, int *status, int options) {
+    for (;;) {
+        intptr_t rc = CALL(WAITPID,pid,status,options);
+        if (rc >= 0) return rc;
+        if (CALL(ERROR,0,0,0) != EINTR) return api_error();
+        if (edos_deliver_signal()) { set_error(EINTR); return -1; }
+    }
+}
+pid_t _wait(int *status) { return waitpid(-1, status, 0); }
+
+int _execve(const char *path, char *const argv[], char *const envp[]) {
+    return checked(CALL(EXECVE, path, argv, envp));
+}
+
+int execv(const char *path, char *const argv[]) {
+    return _execve(path, argv, environ);
+}
+
+// DOS uses semicolons between PATH components and colons in drive names.
+int execvp(const char *file, char *const argv[]) {
+    if (!file || !*file) { set_error(ENOENT); return -1; }
+    int explicitPath = strpbrk(file, "/\\:") != NULL;
+    const char *path = explicitPath ? "" : getenv("PATH");
+    if (!path) path = ";C:\\";
+    size_t len = strlen(file);
+    int last = ENOENT;
+    do {
+        const char *end = strchr(path, ';');
+        size_t prefix = end ? (size_t)(end - path) : strlen(path);
+        char name[512];
+        if (prefix + len + 2 > sizeof name) last = ENAMETOOLONG;
+        else {
+            memcpy(name, path, prefix);
+            if (prefix && name[prefix-1] != '/' && name[prefix-1] != '\\')
+                name[prefix++] = '\\';
+            memcpy(name+prefix, file, len+1);
+            execv(name, argv);
+            if ((errno == ENOENT || errno == EISDIR) && !strchr(file, '.') && prefix+len+5 <= sizeof name) {
+                memcpy(name+prefix+len, ".EXE", 5);
+                execv(name, argv);
+            }
+            if (errno == EACCES) last = EACCES;
+            else if (errno != ENOENT && errno != ENOTDIR) return -1;
+        }
+        path = end ? end+1 : NULL;
+    } while (path);
+    set_error(last);
+    return -1;
+}
+
+// All images share the kernel's boot-relative clock and DOS epoch.
+int clock_gettime(clockid_t id, struct timespec *tp) {
+    return CALL(TIME, id, tp, 0) < 0 ? api_error() : 0;
+}
+
+int clock_getres(clockid_t id, struct timespec *tp) {
+    return CALL(RES, id, tp, 0) < 0 ? api_error() : 0;
+}
+
+int nanosleep(const struct timespec *req, struct timespec *remaining) {
+    struct timespec rest;
+    while (CALL(SLEEP,req,&rest,0) < 0) {
+        if (CALL(ERROR,0,0,0) != EINTR) return api_error();
+        if (edos_deliver_signal()) {
+            if (remaining) *remaining = rest;
+            set_error(EINTR);
+            return -1;
+        }
+        req = &rest;
+    }
+    return 0;
+}
+
+int usleep(useconds_t usec) {
+    struct timespec req = { usec / 1000000, (usec % 1000000) * 1000 };
+    return nanosleep(&req, NULL);
+}
+
+int _gettimeofday(struct timeval *restrict tv, void *restrict tz) {
+    (void)tz;
+    if (!tv) { set_error(EINVAL); return -1; }
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts)) return -1;
+    tv->tv_sec = ts.tv_sec;
+    tv->tv_usec = ts.tv_nsec / 1000;
+    return 0;
+}
+
+static int unsupported(void) {
+    set_error(ENOSYS);
+    return -1;
+}
+
+int _link(const char *from, const char *to) { return unsupported(); }
+int _unlink(const char *path) { return checked(CALL(UNLINK,path,0,0)); }
+int rmdir(const char *path) { return checked(CALL(RMDIR,path,0,0)); }
+int rename(const char *from,const char *to) { return checked(CALL(RENAME,from,to,0)); }
+int _kill(int pid, int sig) { return checked(CALL(KILL,pid,sig,0)); }
+pid_t getpgid(pid_t pid) { return checked(CALL(GETPGID,pid,0,0)); }
+pid_t getpgrp(void) { return getpgid(0); }
+int setpgid(pid_t pid,pid_t pgid) { return checked(CALL(SETPGID,pid,pgid,0)); }
+pid_t tcgetpgrp(int fd) { return checked(CALL(TCGETPGRP,fd,0,0)); }
+int tcsetpgrp(int fd,pid_t pgid) { return checked(CALL(TCSETPGRP,fd,pgid,0)); }
+clock_t _times(struct tms *buf) { return unsupported(); }
+
+// Export the public POSIX names.
+#define EXPORT(name) extern __typeof__(_##name) name __attribute__((alias("_" #name)))
+EXPORT(sbrk);
+EXPORT(write);
+EXPORT(read);
+EXPORT(isatty);
+EXPORT(fstat);
+EXPORT(lseek);
+EXPORT(close);
+EXPORT(getpid);
+EXPORT(open);
+EXPORT(stat);
+EXPORT(mkdir);
+EXPORT(link);
+EXPORT(unlink);
+EXPORT(kill);
+EXPORT(fork);
+EXPORT(execve);
+EXPORT(wait);
+EXPORT(times);
+EXPORT(gettimeofday);
+
+_Noreturn void __assert_fail(const char *expr, const char *file, int line, const char *func) {
+    CALL(PRINT, "Assertion failed in ", 0, 0);
+    CALL(PRINT, file, 0, 0);
+    CALL(PRINT, ": ", 0, 0);
+    CALL(PRINT, expr, 0, 0);
+    CALL(PRINT, "\n", 0, 0);
+    _exit(1);
+    __builtin_unreachable();
+}
