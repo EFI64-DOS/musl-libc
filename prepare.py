@@ -46,7 +46,7 @@ write(out/'internal/fp_arch.h',(src/'arch/generic/fp_arch.h').read_text())
 files=[]
 groups={
 'fenv':'__flt_rounds fegetexceptflag feholdexcept fesetexceptflag fesetround feupdateenv',
-'stdio':'''__fdopen __fmodeflags __overflow __stdio_read __stdio_write __stdio_seek __stdout_write __toread __towrite __uflow asprintf clearerr fclose feof ferror fflush fgetc fgetpos fgets fileno fopen fprintf fputc fputs fread fscanf fseek fsetpos ftell fwrite getc getchar getdelim getline ofl ofl_add perror printf rewind putc putchar puts scanf setbuf setvbuf snprintf sprintf sscanf stdin stdout stderr ungetc vasprintf vfprintf vfscanf vprintf vscanf vsnprintf vsprintf vsscanf''',
+'stdio':'''__fdopen __fmodeflags __overflow __stdio_read __stdio_write __stdio_seek __stdout_write __toread __towrite __uflow asprintf ext clearerr fclose feof ferror fflush fgetc fgetpos fgets fileno fopen fprintf fputc fputs fread fscanf fseek fsetpos ftell fwrite getc getchar getdelim getline ofl ofl_add perror printf rewind putc putchar puts scanf setbuf setvbuf snprintf sprintf sscanf stdin stdout stderr ungetc vasprintf vfprintf vfscanf vprintf vscanf vsnprintf vsprintf vsscanf''',
 'stdlib':'abs atoi atol atoll atof bsearch div labs llabs ldiv lldiv qsort qsort_nr strtod strtol',
 'internal':'floatscan intscan shgetc',
 'string':'*','math':'*','ctype':'*','multibyte':'*',
@@ -54,7 +54,7 @@ groups={
 'prng':'rand rand_r random',
 'env':'getenv setenv putenv unsetenv',
 'unistd':'sleep',
-'time':'__month_to_secs __secs_to_tm __tm_to_secs __year_to_secs asctime asctime_r difftime gmtime gmtime_r time timegm strftime',
+'time':'__month_to_secs __secs_to_tm __tm_to_secs __year_to_secs asctime asctime_r ctime difftime gmtime gmtime_r time timegm strftime',
 'malloc/oldmalloc':'malloc',
 'errno':'strerror',
 'locale':'localeconv langinfo',

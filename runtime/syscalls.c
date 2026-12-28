@@ -247,10 +247,12 @@ int execvp(const char *file, char *const argv[]) {
     int explicitPath = strpbrk(file, "/\\:") != NULL;
     const char *path = explicitPath ? "" : getenv("PATH");
     if (!path) path = ";C:\\";
+    // Accept POSIX search lists exported by Bash and legacy DOS drive paths.
+    char separator = strchr(path, ';') || (path[0] && path[1]==':') ? ';' : ':';
     size_t len = strlen(file);
     int last = ENOENT;
     do {
-        const char *end = strchr(path, ';');
+        const char *end = strchr(path, separator);
         size_t prefix = end ? (size_t)(end - path) : strlen(path);
         char name[512];
         if (prefix + len + 2 > sizeof name) last = ENAMETOOLONG;
@@ -389,3 +391,9 @@ int dlclose(void *handle) {
     link_error="cannot close library handle";
     return -1;
 }
+
+#if defined(__GNUC__) && !defined(__clang__) && !defined(__TINYC__)
+// GCC's PE backend always calls __main to run MinGW constructors.
+// EDOS crt0 initializes the runtime before main. EDOS rejects .CRT sections.
+void __main(void) {}
+#endif

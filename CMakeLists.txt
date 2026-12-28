@@ -24,7 +24,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare.py arena.
 execute_process(COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/prepare.py" "${gen}" COMMAND_ERROR_IS_FATAL ANY)
 include("${gen}/sources.cmake")
 add_library(efi64dos_musl STATIC ${musl_sources} "${gen}/fenv.S" runtime/crt0.S runtime/native.c
-    runtime/https.c runtime/compat.c runtime/fcntl.c runtime/paths.c runtime/sigaction.c runtime/framebuffer.c)
+    runtime/https.c runtime/compat.c runtime/uname.c runtime/fcntl.c runtime/paths.c runtime/sigaction.c runtime/framebuffer.c)
 add_library(EFI64DOS::runtime ALIAS efi64dos_musl)
 set_target_properties(efi64dos_musl PROPERTIES EXPORT_NAME runtime)
 target_include_directories(efi64dos_musl PRIVATE internal "${gen}/internal"
