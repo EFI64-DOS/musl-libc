@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 // EDOS SYS_STAT wire layout
 struct stat {
     short st_dev;

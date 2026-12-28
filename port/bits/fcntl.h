@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #define O_APPEND 8
 #define O_CREAT 0x200
 #define O_TRUNC 0x400

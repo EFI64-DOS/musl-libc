@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #pragma once
 #define a_ctz_64(x) __builtin_ctzll(x)
 #define a_and_64(p,v) __atomic_fetch_and(p,v,__ATOMIC_SEQ_CST)

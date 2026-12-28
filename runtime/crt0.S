@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: GPL-2.0-only
+# SPDX-License-Identifier: MIT
 # MS x64 entry: argc, argv and the user API. The kernel owns image cleanup.
 .text
 .globl _start

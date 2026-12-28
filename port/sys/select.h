@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #pragma once
 #define __NEED_suseconds_t
 #define __NEED_time_t

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 #include "os_api.h"
 #include <fcntl.h>
 #include <stdarg.h>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-License-Identifier: MIT
 #include "os_api.h"
 #include <errno.h>
 #include <signal.h>
@@ -358,4 +358,34 @@ _Noreturn void __assert_fail(const char *expr, const char *file, int line, const
     CALL(PRINT, "\n", 0, 0);
     _exit(1);
     __builtin_unreachable();
+}
+
+// EDOS resolves all imports before returning a handle, including RTLD_LAZY.
+#include <dlfcn.h>
+static char *link_error;
+char *dlerror(void) {
+    char *error=link_error;
+    link_error=NULL;
+    return error;
+}
+void *dlopen(const char *path, int flags) {
+    intptr_t result=CALL(DLOPEN,path,flags,0);
+    if (result>=0) return (void *)result;
+    api_error();
+    link_error=errno==ENOENT ? "library or dependency not found" :
+        errno==ENOEXEC ? "invalid EDOS library or unresolved import" : "cannot load library";
+    return NULL;
+}
+void *dlsym(void *handle, const char *name) {
+    intptr_t result=CALL(DLSYM,handle,name,0);
+    if (result>=0) return (void *)result;
+    api_error();
+    link_error=errno==EINVAL ? "invalid library handle" : "symbol not found";
+    return NULL;
+}
+int dlclose(void *handle) {
+    if (CALL(DLCLOSE,handle,0,0)>=0) return 0;
+    api_error();
+    link_error="cannot close library handle";
+    return -1;
 }

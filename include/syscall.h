@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #pragma once
 #include "edos_syscall.h"
 // EDOS negative results use SYS_ERROR. This profile only returns integers,

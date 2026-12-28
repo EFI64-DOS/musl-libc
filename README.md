@@ -3,7 +3,7 @@
 The system CMake build produces libefi64dos_musl.a for userland and the
 smaller musl-init object target for runit. Both use EDOS syscalls and the
 Microsoft x64 calling convention. The kernel retains its own Newlib build.
-See COPYRIGHT for upstream notices and LICENSE for EDOS changes.
+See COPYRIGHT for upstream notices and [LICENSE.MIT](LICENSE.MIT) for the EDOS SDK runtime and headers.
 
 Build bootdisk and installer-iso from the combined project. Install the
 combined SDK and use its toolchain and EFI64DOS::runtime target. Recompile
@@ -24,3 +24,7 @@ EDOS process and descriptor services. Linux-specific interfaces, dynamic
 loading, full locales and musl pthreads are outside the port. Public musl
 headers declare additional APIs beyond those built here. Raw clone threads
 share errno and libc state and must serialize access to libc.
+
+## License
+
+Original EFI64-DOS contributions use [GPL-2.0-only OR GPL-3.0-or-later](LICENSE), subject to the exceptions listed there.

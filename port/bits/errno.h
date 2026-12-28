@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #define E2BIG 7
 #define EACCES 13
 #define EADDRINUSE 112

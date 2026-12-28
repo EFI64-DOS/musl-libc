@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #pragma once
 #include <sys/types.h>
 #define CLONE_VM 0x100

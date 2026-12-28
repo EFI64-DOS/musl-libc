@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT
 """Build an LLP64 EDOS sysroot and private sources without editing upstream."""
 from pathlib import Path
 import subprocess, sys, re
