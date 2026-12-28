@@ -183,6 +183,14 @@ int _mkdir(const char *path, mode_t mode) {
     return CALL(MKDIR, path, mode, 0) < 0 ? api_error() : 0;
 }
 
+ssize_t readlink(const char *path, char *buf, size_t size) {
+    return checked(CALL(READLINK, path, buf, size));
+}
+
+int lstat(const char *path, struct stat *st) {
+    return CALL(STAT, path, st, 1) < 0 ? api_error() : 0;
+}
+
 int _stat(const char *path, struct stat *st) {
     return CALL(STAT, path, st, 0) < 0 ? api_error() : 0;
 }
