@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # MS x64 entry: argc, argv and the user API. The kernel owns image cleanup.
 .text
+#ifndef EDOS_RUNTIME_LIBRARY
 .globl _start
 _start:
     subq $40, %rsp
@@ -19,6 +20,9 @@ _start:
     call exit
     ud2
 
+#endif
+
+#ifndef EDOS_ENTRY_ONLY
 .globl _exit
 _exit:
     # SYS_EXIT_GROUP bypasses stdio and atexit, including in a fork child.
@@ -62,3 +66,4 @@ cloneChild:
     xorl %eax,%eax
     syscall
     ud2
+#endif

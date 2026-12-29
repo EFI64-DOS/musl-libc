@@ -104,15 +104,28 @@ int kbd_poll_event(KbdEvent *event) {
 // musl oldmalloc needs a contiguous break. Only align the initial address:
 // rounding every increment would make sbrk(0) and negative increments inexact.
 void *_sbrk(ptrdiff_t increment) {
-    if (!allocation) {
-        if (increment < 0 || (size_t)increment > EFI64DOS_HEAP_SIZE ||
-            !os || !(allocation = (void *)CALL(ALLOC, (size_t)EFI64DOS_HEAP_SIZE + 15, 0, 0)))
-            goto fail;
-        heap = (unsigned char *)(((uintptr_t)allocation + 15) & ~(uintptr_t)15);
-    }
     if (increment < 0 ? 0 - (size_t)increment > used
                       : (size_t)increment > EFI64DOS_HEAP_SIZE - used)
         goto fail;
+#ifdef EDOS_RUNTIME_LIBRARY
+    // The EDOS heap base is page aligned. Ask for more pages only when
+    // crossing the high-water mark, retaining them across negative sbrk.
+    static size_t capacity;
+    size_t need = used + increment;
+    if (!heap || need > capacity) {
+        size_t next = ((need ? need : 1) + 4095) & ~(size_t)4095;
+        void *base = (void *)CALL(ALLOC, next, allocation, 0);
+        if (!base || (allocation && allocation != base)) goto fail;
+        heap = allocation = base;
+        capacity = next;
+    }
+#else
+    if (!allocation) {
+        if (!os || !(allocation = (void *)CALL(ALLOC, (size_t)EFI64DOS_HEAP_SIZE + 15, 0, 0)))
+            goto fail;
+        heap = (unsigned char *)(((uintptr_t)allocation + 15) & ~(uintptr_t)15);
+    }
+#endif
     void *previous = heap + used;
     used += increment;
     return previous;
