@@ -51,26 +51,31 @@ files=[]
 groups={
  'thread':'pthread_attr_destroy pthread_attr_get pthread_attr_setdetachstate pthread_attr_setguardsize pthread_attr_setinheritsched pthread_attr_setschedparam pthread_attr_setschedpolicy pthread_attr_setscope pthread_attr_setstack pthread_attr_setstacksize pthread_barrierattr_destroy pthread_barrierattr_init pthread_barrierattr_setpshared pthread_condattr_destroy pthread_condattr_setpshared pthread_mutexattr_destroy pthread_mutexattr_init pthread_mutexattr_setpshared pthread_mutexattr_settype pthread_rwlockattr_destroy pthread_rwlockattr_init pthread_rwlockattr_setpshared',
 'fenv':'__flt_rounds fegetexceptflag feholdexcept fesetexceptflag fesetround feupdateenv',
-'stdio':'''__fdopen __fmodeflags __overflow __stdio_read __stdio_write __stdio_seek __stdout_write __toread __towrite __uflow asprintf ext clearerr fclose feof ferror fflush fgetc fgetpos fgets fileno fopen fprintf fputc fputs fread fscanf fseek fsetpos ftell fwrite getc getchar getdelim getline ofl ofl_add perror printf rewind putc putchar puts scanf setbuf setvbuf snprintf sprintf sscanf stdin stdout stderr ungetc vasprintf vfprintf vfscanf vprintf vscanf vsnprintf vsprintf vsscanf''',
-'stdlib':'abs atoi atol atoll atof bsearch div labs llabs ldiv lldiv qsort qsort_nr strtod strtol',
+'stdio':'''__fdopen __fmodeflags __overflow __stdio_read __stdio_write __stdio_seek __stdout_write __toread __towrite __uflow asprintf ext clearerr fclose feof ferror fflush fgetc getwc putwc fgetwc fputwc ungetwc fwide fgetpos fgets fileno fopen fprintf fputc fputs fread fscanf fseek fsetpos ftell fwrite getc getchar getdelim getline ofl ofl_add perror printf rewind putc putchar puts scanf setbuf setvbuf snprintf sprintf sscanf stdin stdout stderr ungetc vasprintf vfprintf vfscanf vprintf vscanf vsnprintf vsprintf vsscanf''',
+'stdlib':'abs atoi atol atoll atof bsearch div labs llabs ldiv lldiv qsort qsort_nr strtod strtol wcstod wcstol',
 'internal':'floatscan intscan shgetc',
 'string':'*','math':'*','ctype':'*','multibyte':'*',
 'regex':'fnmatch regcomp regexec regerror tre-mem',
 'prng':'rand rand_r random',
 'env':'getenv setenv putenv unsetenv',
 'unistd':'sleep',
-'time':'__month_to_secs __secs_to_tm __tm_to_secs __year_to_secs asctime asctime_r ctime difftime gmtime gmtime_r time timegm strftime',
+'time':'__month_to_secs __secs_to_tm __tm_to_secs __year_to_secs asctime asctime_r ctime difftime gmtime gmtime_r time timegm strftime wcsftime',
 'malloc/oldmalloc':'malloc',
 'errno':'strerror',
-'locale':'localeconv langinfo',
+'locale':'localeconv langinfo strcoll wcscoll strxfrm wcsxfrm',
 'misc':'getopt getopt_long',
 }
 for group,names in groups.items():
     d=src/'src'/group
     for p in (sorted(d.glob('*.c')) if names=='*' else [d/(n+'.c') for n in names.split()]):
-        if p.stem in ['strsignal','strcoll','strxfrm','wcscoll','wcsxfrm','strerror_r','strerror_l','iconv','__invtrigl']: continue
+        if p.stem in ['strsignal','strerror_l','iconv','__invtrigl']: continue
         s=p.read_text()
         s=re.sub(r'weak_alias\(dummy\w*, (?:__std\w+_used|__.*_l|__stdio_exit_needed)\);','',s)
+        # EDOS uses one UTF-8 locale for all streams and threads.
+        if p.stem in ('fgetwc','fputwc','ungetwc'):
+            s=re.sub(r'(?m)^\s*(?:locale_t \*ploc = .*|\*ploc = .*);$', '', s)
+        if p.stem=='fwide':
+            s=s.replace('UTF8_LOCALE','C_LOCALE')
         if p.stem in ('putenv','unsetenv'):
             s=s.replace('weak_alias(dummy, __env_rm_add);','void __env_rm_add(char *,char *);')
         # EDOS wchar_t holds one BMP character. Preserve full UTF-8 scalars
