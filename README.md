@@ -14,7 +14,7 @@ is required to use the SDK.
 prepare.py builds the LLP64 headers and selected sources under the build
 directory. port supplies the EDOS ABI. internal adapts musl internals to
 COFF and the EDOS descriptor API. arena.patch uses musl oldmalloc with the
-application's bounded sbrk arena, including large allocations. The runtime
+application's growable sbrk arena, including large allocations. The runtime
 directory contains process startup, event and signal handling, syscall
 wrappers and framebuffer support. The runit profile uses src and include.
 
@@ -26,9 +26,20 @@ has independent libc state and grows its own heap on demand.
 
 The default SDK profile is static. It includes stdio, allocation,
 strings, numeric conversion, math, regular expressions, UTC time and
-EDOS process and descriptor services. Linux-specific interfaces, full locales and musl pthreads are outside the port. Public musl
-headers declare additional APIs beyond those built here. Raw clone threads
-share errno and libc state and must serialize access to libc.
+EDOS process and descriptor services. Use `pthread_create` for kernel-scheduled
+threads with protected stacks, separate errno and per-thread keys. The SDK
+selects Clang emulated TLS for C and C++. The runtime uses FS for its thread
+pointer. Avoid replacing FS or mixing raw clone threads with pthread calls.
+Join, detach, deferred cancellation at explicit checks, condition waits and
+joins, mutexes, condition variables, barriers, once, spinlocks and reader/writer
+locks are supported. Private robust mutexes support owner recovery on pthread exit.
+Asynchronous cancellation, priority inheritance and process-shared robust
+mutexes are unsupported. On supported xAPIC systems up to 32 logical CPUs
+can run user threads in parallel. Use `sched_getaffinity` with `CPU_COUNT`
+for the calling thread or `get_nprocs()` for the online total. Affinity
+masks must include CPU 0. Kernel service and
+fault handling remain on the boot CPU. Other systems use time slicing.
+Public musl headers declare additional APIs beyond those built here.
 
 ## License
 

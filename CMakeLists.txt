@@ -22,14 +22,17 @@ set(gen "${CMAKE_CURRENT_BINARY_DIR}/edos")
 file(GLOB_RECURSE port_inputs CONFIGURE_DEPENDS port/* internal/*)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS prepare.py arena.patch ${port_inputs})
 execute_process(COMMAND python3 "${CMAKE_CURRENT_SOURCE_DIR}/prepare.py" "${gen}" COMMAND_ERROR_IS_FATAL ANY)
+foreach(header desktop_preferences.h driver.h linux/fb.h drm/drm.h)
+    configure_file("../shared/include/${header}" "${gen}/include/${header}" COPYONLY)
+endforeach()
 include("${gen}/sources.cmake")
 add_library(efi64dos_musl STATIC ${musl_sources} "${gen}/fenv.S" runtime/crt0.S runtime/native.c
-    runtime/https.c runtime/compat.c runtime/uname.c runtime/fcntl.c runtime/paths.c runtime/sigaction.c runtime/framebuffer.c)
+    runtime/pthread.c runtime/cpu.c runtime/sync.c runtime/https.c runtime/compat.c runtime/uname.c runtime/fcntl.c runtime/paths.c runtime/sigaction.c runtime/framebuffer.c runtime/display.c)
 add_library(EFI64DOS::runtime ALIAS efi64dos_musl)
 set_target_properties(efi64dos_musl PROPERTIES EXPORT_NAME runtime)
 target_include_directories(efi64dos_musl PRIVATE internal "${gen}/internal"
     PUBLIC "$<BUILD_INTERFACE:${gen}/include>" "$<INSTALL_INTERFACE:include>")
-target_compile_options(efi64dos_musl PUBLIC ${COMMON_CFLAGS} -U_WIN32 -U_WIN64 -nostdlibinc
+target_compile_options(efi64dos_musl PUBLIC ${COMMON_CFLAGS} -U_WIN32 -U_WIN64 -nostdlibinc $<$<COMPILE_LANG_AND_ID:C,Clang>:-femulated-tls> $<$<COMPILE_LANG_AND_ID:CXX,Clang>:-femulated-tls>
     PRIVATE -O2 -Wno-macro-redefined -Wno-shift-op-parentheses -fno-builtin "$<$<COMPILE_LANGUAGE:C>:-include>" "$<$<COMPILE_LANGUAGE:C>:port.h>")
 target_compile_definitions(efi64dos_musl PUBLIC __EFI64DOS__=1 __EDOS__=1)
 set(is_app "$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>")

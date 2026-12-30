@@ -21,6 +21,10 @@ for base,where in [(src/'include',inc),(src/'arch/generic/bits',inc/'bits'),(src
 write(inc/'bits/float.h',(src/'arch/arm/bits/float.h').read_text())
 types=subprocess.check_output(['sed','-f','tools/mkalltypes.sed','arch/x86_64/bits/alltypes.h.in','include/alltypes.h.in'],cwd=src,text=True)
 types=types.replace(' long\n',' long long\n').replace('0x7fffffffffffffffL','0x7fffffffL').replace('int wchar_t','unsigned short wchar_t').replace('struct __sigset_t { unsigned long __bits[128/sizeof(long)]; }','unsigned int')
+types=types.replace("typedef unsigned long pthread_t;", "typedef unsigned long long pthread_t;")
+types=types.replace("unsigned long __s[sizeof(long)==8?7:9]", "size_t __s[7]")
+# Avoid depending on size_t having already been requested by the includer.
+types=types.replace("size_t __s[7]", "unsigned long long __s[7]")
 write(inc/'bits/alltypes.h',types)
 edit(inc/'bits/stdint.h',('#if __LONG_MAX == 0x7fffffffL','#if 0'))
 edit(inc/'stdint.h',('#if UINTPTR_MAX == UINT64_MAX','#if __LONG_MAX > 0x7fffffffL'))
@@ -45,6 +49,7 @@ for p in (src/'src/internal').glob('*.h'):
 write(out/'internal/fp_arch.h',(src/'arch/generic/fp_arch.h').read_text())
 files=[]
 groups={
+ 'thread':'pthread_attr_destroy pthread_attr_get pthread_attr_setdetachstate pthread_attr_setguardsize pthread_attr_setinheritsched pthread_attr_setschedparam pthread_attr_setschedpolicy pthread_attr_setscope pthread_attr_setstack pthread_attr_setstacksize pthread_barrierattr_destroy pthread_barrierattr_init pthread_barrierattr_setpshared pthread_condattr_destroy pthread_condattr_setpshared pthread_mutexattr_destroy pthread_mutexattr_init pthread_mutexattr_setpshared pthread_mutexattr_settype pthread_rwlockattr_destroy pthread_rwlockattr_init pthread_rwlockattr_setpshared',
 'fenv':'__flt_rounds fegetexceptflag feholdexcept fesetexceptflag fesetround feupdateenv',
 'stdio':'''__fdopen __fmodeflags __overflow __stdio_read __stdio_write __stdio_seek __stdout_write __toread __towrite __uflow asprintf ext clearerr fclose feof ferror fflush fgetc fgetpos fgets fileno fopen fprintf fputc fputs fread fscanf fseek fsetpos ftell fwrite getc getchar getdelim getline ofl ofl_add perror printf rewind putc putchar puts scanf setbuf setvbuf snprintf sprintf sscanf stdin stdout stderr ungetc vasprintf vfprintf vfscanf vprintf vscanf vsnprintf vsprintf vsscanf''',
 'stdlib':'abs atoi atol atoll atof bsearch div labs llabs ldiv lldiv qsort qsort_nr strtod strtol',

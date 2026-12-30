@@ -8,5 +8,6 @@ struct stat {
     short st_rdev;
     long st_size;
     struct timespec st_atim,st_mtim,st_ctim;
+    // st_spare4 holds EFS creation time in seconds (uint64_t), zero if unknown.
     long st_blksize,st_blocks,st_spare4[2];
 };

@@ -33,7 +33,7 @@ int sigdelset(sigset_t *s,int n) { if(n<1 || n>=NSIG) {errno=EINVAL;return -1;} 
 int _fltused = 1;
 
 #ifndef EFI64DOS_HEAP_SIZE
-#define EFI64DOS_HEAP_SIZE (1024u * 1024u)
+#define EFI64DOS_HEAP_SIZE PTRDIFF_MAX
 #endif
 
 void efi64dos_screen_init(OsFramebuffer screen);
@@ -41,7 +41,7 @@ void efi64dos_screen_init(OsFramebuffer screen);
 static void *allocation;
 static unsigned char *heap;
 static size_t used;
-static OsApi *os;
+
 // Clang compiles this shim for both the SDK and the guest TinyCC bundle.
 intptr_t efi64dos_syscall(uintptr_t op, uintptr_t a, uintptr_t b, uintptr_t c) {
     register uintptr_t first __asm__("r10") = a;
@@ -87,7 +87,7 @@ int efi64dos_init(OsApi *api) {
         !api->Malloc || !api->Free || !api->Files || !api->Clock ||
         !api->LastError || !api->PollKey) return -99;
     efi64dos_screen_init(api->Screen);
-    os = api;
+
     CALL(SIGNAL_ENTRY,edos_signal_entry,1,0);
     intptr_t env = CALL(ENVIRON, 0, 0, 0);
     if (env > 0) environ = (char **)env;
@@ -107,7 +107,7 @@ void *_sbrk(ptrdiff_t increment) {
     if (increment < 0 ? 0 - (size_t)increment > used
                       : (size_t)increment > EFI64DOS_HEAP_SIZE - used)
         goto fail;
-#ifdef EDOS_RUNTIME_LIBRARY
+
     // The EDOS heap base is page aligned. Ask for more pages only when
     // crossing the high-water mark, retaining them across negative sbrk.
     static size_t capacity;
@@ -119,13 +119,6 @@ void *_sbrk(ptrdiff_t increment) {
         heap = allocation = base;
         capacity = next;
     }
-#else
-    if (!allocation) {
-        if (!os || !(allocation = (void *)CALL(ALLOC, (size_t)EFI64DOS_HEAP_SIZE + 15, 0, 0)))
-            goto fail;
-        heap = (unsigned char *)(((uintptr_t)allocation + 15) & ~(uintptr_t)15);
-    }
-#endif
     void *previous = heap + used;
     used += increment;
     return previous;
@@ -213,6 +206,9 @@ off_t _lseek(int fd, off_t offset, int whence) {
     return result < 0 ? api_error() : result;
 }
 
+int flock(int fd,int mode) { return checked(CALL(FLOCK,fd,mode,0)); }
+int ftruncate(int fd,off_t length) { return checked(CALL(FTRUNCATE,fd,length,0)); }
+int fchmod(int fd,mode_t mode) { return checked(CALL(FCHMOD,fd,mode,0)); }
 int fsync(int fd) { return checked(CALL(SYNC, fd, 0, 0)); }
 int _close(int fd) { return checked(CALL(CLOSE, fd, 0, 0)); }
 int pipe(int fds[2]) { return checked(CALL(PIPE, fds, 0, 0)); }
@@ -235,7 +231,16 @@ int clock_settime(clockid_t id,const struct timespec *ts) { return checked(CALL(
 
 pid_t _getpid(void) { return checked(CALL(GETPID, 0, 0, 0)); }
 pid_t getppid(void) { return checked(CALL(GETPPID, 0, 0, 0)); }
-pid_t _fork(void) { return checked(CALL(FORK, 0, 0, 0)); }
+extern void (*__edos_fork_hook)(int);
+pid_t _fork(void) {
+    void (*hook)(int)=__edos_fork_hook;
+    if(hook) hook(-1);
+    pid_t pid=checked(CALL(FORK,0,0,0));
+    int saved=errno;
+    if(hook) hook(pid!=0);
+    errno=saved;
+    return pid;
+}
 pid_t waitpid(pid_t pid, int *status, int options) {
     for (;;) {
         intptr_t rc = CALL(WAITPID,pid,status,options);
@@ -331,7 +336,7 @@ static int unsupported(void) {
     return -1;
 }
 
-int _link(const char *from, const char *to) { return unsupported(); }
+int _link(const char *from, const char *to) { return checked(CALL(LINK,from,to,0)); }
 int _unlink(const char *path) { return checked(CALL(UNLINK,path,0,0)); }
 int rmdir(const char *path) { return checked(CALL(RMDIR,path,0,0)); }
 int rename(const char *from,const char *to) { return checked(CALL(RENAME,from,to,0)); }

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 #include "os_api.h"
 #include <sys/mman.h>
+#include <sys/ioctl.h>
+#include <linux/fb.h>
+#include <drm/drm.h>
 #include <sys/time.h>
 #include <sys/select.h>
 #include <poll.h>
@@ -25,6 +28,23 @@ static intptr_t checked(intptr_t value) {
     return value;
 }
 #define CALL(op,a,b,c) checked(efi64dos_syscall(SYS_##op,(uintptr_t)(a),(uintptr_t)(b),(uintptr_t)(c)))
+int ioctl(int fd, int request, ...) {
+    // No third argument is required for an unknown/no-data request.
+    switch ((uint32_t)request) {
+    case FBIOGET_FSCREENINFO: case FBIOGET_VSCREENINFO:
+    case DRM_IOCTL_VERSION: case DRM_IOCTL_GET_CAP:
+        break;
+    default:
+        if (!((uint32_t)request>>30)) return CALL(IOCTL,fd,(uint32_t)request,0);
+        break;
+    }
+    va_list args;
+    va_start(args,request);
+    void *arg=va_arg(args,void *);
+    va_end(args);
+    return CALL(IOCTL,fd,(uint32_t)request,arg);
+}
+
 void *mmap(void *addr,size_t size,int prot,int flags,int fd,off_t offset) {
     OsMap request={(uintptr_t)addr,size,prot,flags,fd,0,offset};
     return (void *)CALL(MMAP,&request,0,0);
