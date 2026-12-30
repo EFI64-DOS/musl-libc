@@ -17,6 +17,7 @@ int get_nprocs(void) { return cpu_count(0); }
 int get_nprocs_conf(void) { return cpu_count(1); }
 long sysconf(int key) {
     switch(key) {
+    case _SC_ARG_MAX: return 65536; /* kernel user.c ARG_SPACE, including environment */
     case _SC_NPROCESSORS_ONLN: return get_nprocs();
     case _SC_NPROCESSORS_CONF: return get_nprocs_conf();
     case _SC_CLK_TCK: return CLOCKS_PER_SEC;
