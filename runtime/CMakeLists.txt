@@ -25,6 +25,10 @@ foreach(symbol IN LISTS command_api)
 endforeach()
 
 add_library(edos_command_runtime INTERFACE)
+if(CONFIG_LINK_STATIC)
+    target_link_libraries(edos_command_runtime INTERFACE EFI64DOS::runtime)
+    return()
+endif()
 target_include_directories(edos_command_runtime INTERFACE
     "$<TARGET_PROPERTY:efi64dos_musl,INTERFACE_INCLUDE_DIRECTORIES>")
 target_compile_definitions(edos_command_runtime INTERFACE

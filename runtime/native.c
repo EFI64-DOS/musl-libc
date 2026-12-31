@@ -31,6 +31,8 @@ static intptr_t checked(intptr_t value) {
 int ioctl(int fd, int request, ...) {
     // No third argument is required for an unknown/no-data request.
     switch ((uint32_t)request) {
+    case 0x5401: case 0x5402: case 0x5403: case 0x5404:
+    case 0x540f: case 0x5410: case 0x5413: case 0x5414: case 0x541b:
     case FBIOGET_FSCREENINFO: case FBIOGET_VSCREENINFO:
     case DRM_IOCTL_VERSION: case DRM_IOCTL_GET_CAP:
         break;

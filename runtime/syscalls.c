@@ -81,7 +81,12 @@ static int checked(intptr_t result) {
     return result < 0 ? api_error() : (int)result;
 }
 
-int efi64dos_init(OsApi *api) {
+char *program_invocation_name, *program_invocation_short_name;
+int efi64dos_init(OsApi *api, char **argv) {
+    program_invocation_name=argv && argv[0]?argv[0]:"";
+    program_invocation_short_name=program_invocation_name;
+    for (char *p=program_invocation_name;*p;p++)
+        if (*p=='/' || *p=='\\') program_invocation_short_name=p+1;
     if (!api) return -98;
     if (api->Magic != OS_API_MAGIC || !api->Print || !api->GetChar ||
         !api->Malloc || !api->Free || !api->Files || !api->Clock ||
@@ -163,7 +168,7 @@ int _fstat(int fd, struct stat *st) {
 int _isatty(int fd) {
     struct stat st;
     if (_fstat(fd, &st)) return 0;
-    if (S_ISCHR(st.st_mode) && st.st_rdev>=1 && st.st_rdev<=20) return 1;
+    if (S_ISCHR(st.st_mode) && ((st.st_rdev>=1 && st.st_rdev<=20) || ((uint16_t)st.st_rdev&~63)==0x8800)) return 1;
     set_error(ENOTTY);
     return 0;
 }
@@ -171,6 +176,8 @@ int _isatty(int fd) {
 int ttyname_r(int fd, char *buf, size_t size) {
     struct stat st;
     if (_fstat(fd,&st)) return errno;
+    if (S_ISCHR(st.st_mode) && ((uint16_t)st.st_rdev&~63)==0x8800)
+        return snprintf(buf,size,"/dev/pts/%u",(unsigned)(uint16_t)st.st_rdev-0x8800)>=(int)size?ERANGE:0;
     if (!S_ISCHR(st.st_mode) || st.st_rdev<1 || st.st_rdev>20) return ENOTTY;
     if (size<(st.st_rdev>=10 ? 11u : 10u)) return ERANGE;
     snprintf(buf,size,"/dev/tty%d",(int)st.st_rdev);
@@ -178,7 +185,7 @@ int ttyname_r(int fd, char *buf, size_t size) {
 }
 
 char *ttyname(int fd) {
-    static char buf[11];
+    static char buf[32];
     int err=ttyname_r(fd,buf,sizeof buf);
     if (!err) return buf;
     set_error(err);

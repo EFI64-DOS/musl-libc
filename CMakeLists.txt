@@ -26,8 +26,9 @@ foreach(header desktop_preferences.h driver.h linux/fb.h drm/drm.h)
     configure_file("../shared/include/${header}" "${gen}/include/${header}" COPYONLY)
 endforeach()
 include("${gen}/sources.cmake")
-add_library(efi64dos_musl STATIC ${musl_sources} "${gen}/fenv.S" runtime/crt0.S runtime/native.c
-    runtime/pthread.c runtime/cpu.c runtime/sync.c runtime/https.c runtime/compat.c runtime/uname.c runtime/fcntl.c runtime/paths.c runtime/sigaction.c runtime/framebuffer.c runtime/display.c)
+add_library(efi64dos_musl STATIC ${musl_sources} "${gen}/fenv.S" runtime/crt0.S runtime/native.c runtime/pty.c
+    upstream/src/termios/tcgetattr.c upstream/src/termios/tcsetattr.c upstream/src/termios/cfmakeraw.c
+    runtime/pthread.c runtime/cpu.c runtime/sync.c runtime/https.c runtime/compat.c runtime/xattr.c runtime/uname.c runtime/fcntl.c runtime/paths.c runtime/sigaction.c runtime/framebuffer.c runtime/display.c)
 add_library(EFI64DOS::runtime ALIAS efi64dos_musl)
 set_target_properties(efi64dos_musl PROPERTIES EXPORT_NAME runtime)
 target_include_directories(efi64dos_musl PRIVATE internal "${gen}/internal"
